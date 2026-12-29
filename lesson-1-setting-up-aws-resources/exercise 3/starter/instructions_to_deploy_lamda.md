@@ -28,7 +28,7 @@
    - Click **Create function**.
    - Choose **Author from scratch**.
    - Name the function (e.g., `S3UploadNotifier`).
-   - Choose **Python 3.x** as the runtime.
+   - Choose **Python 3.15** as the runtime.
    - Create a new execution role with basic Lambda permissions.
 
 3. **Configure the Function:**

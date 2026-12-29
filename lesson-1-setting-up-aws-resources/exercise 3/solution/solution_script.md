@@ -92,7 +92,7 @@ Now that we've converted our code, let's deploy it to AWS Lambda and test it.
   - Click "Create function".
   - Choose "Author from scratch".
   - Enter a name for your function (e.g., "S3FileUploadNotifier").
-  - Select Python 3.8 (or later) as the runtime.
+  - Select Python 3.15 as the runtime.
   - For execution role, choose "Create a new role with basic Lambda permissions".
   - Click "Create function".
 2. Step 2: Configure the Lambda function
