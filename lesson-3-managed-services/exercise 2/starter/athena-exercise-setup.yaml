@@ -16,35 +16,8 @@ Resources:
     Type: AWS::S3::Bucket
     Properties:
       BucketName: !Sub 
-        - 'athena-exercise-bucket-${Date}-${RandomString}'
-        - Date: !Select [0, !Split ["T", !Ref "AWS::Timestamp"]]
-          RandomString: !Select [2, !Split ["-", !Select [2, !Split ["/", !Ref "AWS::StackId"]]]]
-
-  InputPrefix:
-    Type: AWS::S3::BucketPolicy
-    Properties:
-      Bucket: !Ref AthenaBucket
-      PolicyDocument:
-        Version: '2012-10-17'
-        Statement:
-          - Sid: InputPrefixPolicy
-            Effect: Allow
-            Principal: '*'
-            Action: 's3:PutObject'
-            Resource: !Sub '${AthenaBucket.Arn}/input/*'
-
-  OutputPrefix:
-    Type: AWS::S3::BucketPolicy
-    Properties:
-      Bucket: !Ref AthenaBucket
-      PolicyDocument:
-        Version: '2012-10-17'
-        Statement:
-          - Sid: OutputPrefixPolicy
-            Effect: Allow
-            Principal: '*'
-            Action: 's3:PutObject'
-            Resource: !Sub '${AthenaBucket.Arn}/output/*'
+        - 'athena-exercise-bucket-${AWS::AccountId}-${RandomString}'
+        - RandomString: !Select [2, !Split ["-", !Select [2, !Split ["/", !Ref "AWS::StackId"]]]]
 
   DownloadFunction:
     Type: AWS::Lambda::Function
@@ -53,42 +26,50 @@ Resources:
       Role: !GetAtt LambdaExecutionRole.Arn
       Code:
         ZipFile: |
-          import boto3
-          import cfnresponse
-          import os
-          import subprocess
+          import base64
+          import shutil
+          import urllib.request
           import zipfile
 
+          import boto3
+          import cfnresponse
+
+          DATASET_URL = 'https://www.kaggle.com/api/v1/datasets/download/shivamb/netflix-shows'
+
           def handler(event, context):
-              if event['RequestType'] == 'Create':
-                  s3 = boto3.client('s3')
-                  bucket = event['ResourceProperties']['BucketName']
-                  kaggle_username = event['ResourceProperties']['KaggleUsername']
-                  kaggle_key = event['ResourceProperties']['KaggleKey']
+              try:
+                  data = {}
+                  if event['RequestType'] == 'Create':
+                      props = event['ResourceProperties']
+                      bucket = props['BucketName']
 
-                  # Set Kaggle credentials
-                  os.environ['KAGGLE_USERNAME'] = kaggle_username
-                  os.environ['KAGGLE_KEY'] = kaggle_key
+                      # Download dataset (credentials are not forwarded on redirect)
+                      credentials = f"{props['KaggleUsername']}:{props['KaggleKey']}"
+                      token = base64.b64encode(credentials.encode()).decode()
+                      request = urllib.request.Request(DATASET_URL)
+                      request.add_unredirected_header('Authorization', f'Basic {token}')
+                      with urllib.request.urlopen(request, timeout=60) as response:
+                          with open('/tmp/netflix-shows.zip', 'wb') as zip_file:
+                              shutil.copyfileobj(response, zip_file)
 
-                  # Download dataset
-                  subprocess.check_call(['pip', 'install', 'kaggle', '--target', '/tmp'])
-                  subprocess.check_call(['python', '-m', 'kaggle.cli', 'datasets', 'download', 'shivamb/netflix-shows', '-p', '/tmp'])
+                      # Unzip dataset
+                      with zipfile.ZipFile('/tmp/netflix-shows.zip') as zip_ref:
+                          zip_ref.extract('netflix_titles.csv', '/tmp')
 
-                  # Unzip dataset
-                  with zipfile.ZipFile('/tmp/netflix-shows.zip', 'r') as zip_ref:
-                      zip_ref.extractall('/tmp')
+                      # Upload to S3
+                      s3 = boto3.client('s3')
+                      s3.upload_file('/tmp/netflix_titles.csv', bucket, 'input/netflix_titles.csv')
 
-                  # Upload to S3
-                  s3.upload_file('/tmp/netflix_titles.csv', bucket, 'input/netflix_titles.csv')
+                      data = {'FileLocation': f's3://{bucket}/input/netflix_titles.csv'}
+                      print(f"File location: {data['FileLocation']}")
 
-                  file_location = f's3://{bucket}/input/netflix_titles.csv'
-                  print(f"File location: {file_location}")
+                  cfnresponse.send(event, context, cfnresponse.SUCCESS, data)
+              except Exception as error:
+                  # Always respond, otherwise the stack hangs until it times out
+                  print(f'Dataset setup failed: {error}')
+                  cfnresponse.send(event, context, cfnresponse.FAILED, {}, reason=str(error))
 
-                  cfnresponse.send(event, context, cfnresponse.SUCCESS, {'FileLocation': file_location})
-              else:
-                  cfnresponse.send(event, context, cfnresponse.SUCCESS, {})
-
-      Runtime: python3.8
+      Runtime: python3.15
       Timeout: 300
 
   LambdaExecutionRole:
