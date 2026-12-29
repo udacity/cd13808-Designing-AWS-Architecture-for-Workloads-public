@@ -68,7 +68,7 @@ This function extracts the S3 bucket and object information from the event and s
 ## Step 7: Deploy the Lambda Function
   1. Go to the AWS Management Console and navigate to Lambda.
   2. Click "Create function" and choose "Author from scratch".
-  3. Name your function and select Python 3.8 as the runtime.
+  3. Name your function and select Python 3.15 as the runtime.
   4. In the "Function code" section, paste our Lambda code.
   5. Set up an environment variable:
   - Key: SNS_TOPIC_ARN
